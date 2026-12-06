@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1410">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Golf Rangefinder</title>
+<style>
+:root{--bg:#0b1410;--panel:#13231a;--line:#2b4a3a;--txt:#eef5f0;--mut:#8fa89a;--pin:#ff5a4d;--pt:#fbbf24;--me:#4aa8ff;--ok:#4ade80;--warn:#fbbf24;--bad:#ff5a4d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+#app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button{font:inherit;color:inherit;background:#1b3126;border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 10px;cursor:pointer}
+button:active{background:#25432f}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;padding:8px 12px 0;gap:8px}
+.chip{display:inline-flex;gap:8px;align-items:center;padding:7px 12px;border-radius:999px;background:var(--panel);font-size:14px;font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;background:#6b7f74;flex:none}
+#unit{min-height:38px;min-width:64px;border-radius:999px;font-weight:700}
+</style>
+<div class="top">
+  <div class="chip" id="gps"><span class="dot" id="gpsDot"></span><span id="gpsTxt">Searching for GPS…</span></div>
+  <button id="unit" aria-label="Switch units">m</button>
+</div>
+
+<style>
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:4px 16px 10px;min-height:112px}
+.lbl{font-size:11px;letter-spacing:.12em;color:var(--mut);font-weight:700;text-transform:uppercase}
+.num{font-size:clamp(64px,22vw,104px);font-weight:800;line-height:.95;font-variant-numeric:tabular-nums}
+.num .u{font-size:22px;color:var(--mut);margin-left:6px;font-weight:600}
+.minis{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.mini{text-align:right;background:none;border:0;min-height:0;padding:0;border-radius:0}
+.mini:active{background:none}
+.mini .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.mini.pt .v{color:var(--pt)}
+.mini .sub{font-size:12px;color:var(--mut);font-weight:500}
+</style>
+<div class="hero">
+  <div class="big"><div class="lbl">To pin</div><div class="num"><span id="dPin">—</span><span class="u" id="uPin">m</span></div></div>
+  <div class="minis">
+    <div class="mini pt" id="mPt" hidden><div class="lbl">To point</div><div class="v" id="vPt">—</div></div>
+    <div class="mini pt" id="mPtPin" hidden><div class="lbl">Point → pin</div><div class="v" id="vPtPin">—</div></div>
+    <button class="mini" id="mShot" hidden aria-label="Shot distance"><div class="lbl" id="lShot">Shot</div><div class="v" id="vShot">—</div></button>
+  </div>
+</div>
+
+<style>
+#mapwrap{position:relative;flex:1;min-height:180px;background:#10201a;border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.pill{position:absolute;left:50%;transform:translateX(-50%);background:rgba(11,20,16,.85);padding:7px 14px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;pointer-events:none}
+#hint{top:10px}
+#nomap{top:46px;color:var(--warn)}
+#banner{position:absolute;left:10px;right:10px;top:10px;background:#3a1512;border:1px solid #7a2a24;color:#ffd9d5;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.35}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}
+.zoom button{width:44px;min-height:44px;padding:0;font-size:22px;font-weight:700;background:rgba(11,20,16,.85)}
+#attr{position:absolute;left:8px;bottom:6px;font-size:11px;color:#dfe9e2;text-shadow:0 0 3px #000;pointer-events:none}
+</style>
+<div id="mapwrap">
+  <canvas id="map" role="img" aria-label="Satellite map showing you, the pin and any point"></canvas>
+  <div class="pill" id="hint">Tap the map to set the pin</div>
+  <div class="pill" id="nomap" hidden>No map data — distances still work</div>
+  <div id="banner" hidden></div>
+  <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
+  <div id="attr">Imagery © Esri, Maxar, Earthstar Geographics</div>
+</div>
+
+<style>
+.bar{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+.row{display:flex;gap:8px;align-items:stretch}
+.seg{flex:1;display:flex;align-items:center;gap:8px}
+.seg .t{font-size:12px;color:var(--mut);font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.seg button{flex:1;font-weight:700}
+.seg button[aria-pressed="true"]{background:#fff;color:#0b1410;border-color:#fff}
+#modePin[aria-pressed="true"]{background:var(--pin);border-color:var(--pin);color:#fff}
+#modePt[aria-pressed="true"]{background:var(--pt);border-color:var(--pt);color:#1a1200}
+.row.act button{flex:1;font-size:15px;font-weight:600;padding:0 4px}
+</style>
+<div class="bar">
+  <div class="row">
+    <div class="seg"><span class="t">Tap sets</span><button id="modePin" aria-pressed="true">Pin</button><button id="modePt" aria-pressed="false">Point</button></div>
+    <button id="clear" aria-label="Clear selected marker">Clear</button>
+  </div>
+  <div class="row act">
+    <button id="here">Pin here</button>
+    <button id="shot">Start shot</button>
+    <button id="fit">Fit</button>
+    <button id="newhole">New hole</button>
+  </div>
+</div>
+
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const R = 6371008.8, YD = 1.0936133, TS = 256, MAXTILE = 19, MINZ = 13, MAXZ = 20;
+  const rad = d => d * Math.PI / 180;
+
+  function haversine(a, b) {
+    const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+
+  // ---------- state ----------
+  const defaultUnit = (navigator.language || '').toLowerCase() === 'en-us' ? 'yd' : 'm';
+  const S = { me: null, pin: null, pt: null, mode: 'pin', unit: defaultUnit, shot: { st: 'idle', start: null, len: 0 } };
+  const view = { lat: -27.5, lon: 151.9, z: 15 };
+  let sized = false;
+
+  try {
+    const sv = JSON.parse(localStorage.getItem('golf-rf-1') || 'null');
+    if (sv) {
+      if (sv.pin) S.pin = sv.pin;
+      if (sv.pt) S.pt = sv.pt;
+      if (sv.unit === 'm' || sv.unit === 'yd') S.unit = sv.unit;
+      if (sv.mode === 'pin' || sv.mode === 'pt') S.mode = sv.mode;
+    }
+  } catch (e) {}
+  function save() {
+    try { localStorage.setItem('golf-rf-1', JSON.stringify({ pin: S.pin, pt: S.pt, unit: S.unit, mode: S.mode })); } catch (e) {}
+  }
+  if (S.pin) { view.lat = S.pin.lat; view.lon = S.pin.lon; view.z = 17; }
+
+  const toU = m => S.unit === 'yd' ? m * YD : m;
+  const fmt = m => Math.round(toU(m)).toLocaleString('en-US');
+
+  // ---------- map maths ----------
+  function worldPx(lat, lon, z) {
+    const n = TS * Math.pow(2, z);
+    const s = Math.sin(rad(Math.max(-85.0511, Math.min(85.0511, lat))));
+    return { x: (lon + 180) / 360 * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n };
+  }
+  function unproject(x, y, z) {
+    const n = TS * Math.pow(2, z);
+    const k = Math.PI - 2 * Math.PI * y / n;
+    return { lat: Math.atan(Math.sinh(k)) * 180 / Math.PI, lon: x / n * 360 - 180 };
+  }
+  const cv = $('map'), ctx = cv.getContext('2d');
+  let W = 300, H = 300, dpr = 1;
+  function toScreen(lat, lon) {
+    const c = worldPx(view.lat, view.lon, view.z), p = worldPx(lat, lon, view.z);
+    return { x: p.x - c.x + W / 2, y: p.y - c.y + H / 2 };
+  }
+  function toLatLon(x, y) {
+    const c = worldPx(view.lat, view.lon, view.z);
+    return unproject(c.x + (x - W / 2), c.y + (y - H / 2), view.z);
+  }
+  function clampZ(z) { return Math.max(MINZ, Math.min(MAXZ, z)); }
+  // keep the geo point `anchor` under screen position (sx, sy) at zoom z
+  function zoomAnchored(anchor, sx, sy, z) {
+    view.z = clampZ(z);
+    const p = worldPx(anchor.lat, anchor.lon, view.z);
+    const c = unproject(p.x - (sx - W / 2), p.y - (sy - H / 2), view.z);
+    view.lat = c.lat; view.lon = c.lon;
+    dirty();
+  }
+
+  // ---------- tiles ----------
+  const tiles = new Map();
+  let tileOK = 0, tileFail = 0;
+  function getTile(z, x, y) {
+    const k = z + '/' + x + '/' + y;
+    let t = tiles.get(k);
+    if (t) return t;
+    t = new Image();
+    t.onload = () => { tileOK++; $('nomap').hidden = true; dirty(); };
+    t.onerror = () => { t.failed = true; tileFail++; if (tileFail > 3 && tileOK === 0) $('nomap').hidden = false; };
+    t.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + y + '/' + x;
+    tiles.set(k, t);
+    if (tiles.size > 400) tiles.delete(tiles.keys().next().value);
+    return t;
+  }
+
+  // ---------- drawing ----------
+  let queued = false;
+  function dirty() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }
+
+  function label(text, x, y) {
+    ctx.font = '700 15px system-ui,sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(text, x, y);
+    ctx.fillStyle = '#fff'; ctx.fillText(text, x, y);
+  }
+  function seg(a, b, color, dash, text, below) {
+    ctx.save();
+    ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.setLineDash(dash || []);
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 3;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.restore();
+    if (text && Math.hypot(b.x - a.x, b.y - a.y) > 70) label(text, (a.x + b.x) / 2 + (below ? 34 : 0), (a.y + b.y) / 2 + (below ? 14 : -12));
+  }
+  function flag(p) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 30); ctx.stroke();
+    ctx.fillStyle = '#ff5a4d';
+    ctx.beginPath(); ctx.moveTo(p.x, p.y - 30); ctx.lineTo(p.x + 20, p.y - 23); ctx.lineTo(p.x, p.y - 16); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  function ptMarker(p) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4;
+    ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw() {
+    if (!sized) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#10201a'; ctx.fillRect(0, 0, W, H);
+
+    const zi = Math.max(1, Math.min(MAXTILE, Math.round(view.z)));
+    const s = Math.pow(2, view.z - zi), ts = TS * s;
+    const c = worldPx(view.lat, view.lon, view.z);
+    const left = c.x - W / 2, top = c.y - H / 2, n = Math.pow(2, zi);
+    for (let ty = Math.floor(top / ts); ty <= Math.floor((top + H) / ts); ty++) {
+      if (ty < 0 || ty >= n) continue;
+      for (let tx = Math.floor(left / ts); tx <= Math.floor((left + W) / ts); tx++) {
+        const img = getTile(zi, ((tx % n) + n) % n, ty);
+        if (img.complete && img.naturalWidth && !img.failed) ctx.drawImage(img, tx * ts - left, ty * ts - top, ts + 0.6, ts + 0.6);
+      }
+    }
+
+    const me = S.me && toScreen(S.me.lat, S.me.lon);
+    const pin = S.pin && toScreen(S.pin.lat, S.pin.lon);
+    const pt = S.pt && toScreen(S.pt.lat, S.pt.lon);
+
+    // lines
+    if (me && pin && pt) {
+      seg(me, pin, 'rgba(255,255,255,.45)', [4, 6]);
+      seg(me, pt, '#fbbf24', null, fmt(haversine(S.me, S.pt)) + ' ' + S.unit);
+      seg(pt, pin, '#fbbf24', [8, 6], fmt(haversine(S.pt, S.pin)) + ' ' + S.unit);
+    } else if (me && pin) {
+      seg(me, pin, '#fff', null, fmt(haversine(S.me, S.pin)) + ' ' + S.unit);
+    } else if (me && pt) {
+      seg(me, pt, '#fbbf24', null, fmt(haversine(S.me, S.pt)) + ' ' + S.unit);
+    } else if (pin && pt) {
+      seg(pt, pin, '#fbbf24', [8, 6], fmt(haversine(S.pt, S.pin)) + ' ' + S.unit);
+    }
+    // shot line
+    if (S.shot.st !== 'idle' && S.shot.start) {
+      const a = toScreen(S.shot.start.lat, S.shot.start.lon);
+      const b = S.shot.st === 'done' ? toScreen(S.shot.end.lat, S.shot.end.lon) : me;
+      if (b) {
+        seg(a, b, '#8be9ff', [2, 7], fmt(S.shot.len) + ' ' + S.unit, true);
+        ctx.fillStyle = '#8be9ff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(a.x, a.y, 6, 0, 7); ctx.fill(); ctx.stroke();
+      }
+    }
+    // markers
+    if (pt) ptMarker(pt);
+    if (pin) flag(pin);
+    if (me) {
+      const mpp = 156543.03392 * Math.cos(rad(S.me.lat)) / Math.pow(2, view.z);
+      const r = Math.max(10, S.me.acc / mpp);
+      ctx.fillStyle = 'rgba(74,168,255,.18)'; ctx.strokeStyle = 'rgba(74,168,255,.55)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(me.x, me.y, r, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#4aa8ff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(me.x, me.y, 8, 0, 7); ctx.fill(); ctx.stroke();
+    }
+  }
+
+  function resize() {
+    const r = $('mapwrap').getBoundingClientRect();
+    W = Math.max(50, r.width); H = Math.max(50, r.height);
+    dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    sized = true; dirty();
+  }
+  new ResizeObserver(resize).observe($('mapwrap'));
+
+  function fit() {
+    const pts = [S.me, S.pin, S.pt].filter(Boolean);
+    if (!pts.length) return;
+    if (pts.length === 1) { view.lat = pts[0].lat; view.lon = pts[0].lon; view.z = 17; dirty(); return; }
+    const wp = pts.map(p => worldPx(p.lat, p.lon, 18));
+    const minx = Math.min(...wp.map(p => p.x)), maxx = Math.max(...wp.map(p => p.x));
+    const miny = Math.min(...wp.map(p => p.y)), maxy = Math.max(...wp.map(p => p.y));
+    const pad = 80, w = Math.max(1, maxx - minx), h = Math.max(1, maxy - miny);
+    const z = 18 + Math.log2(Math.min((W - 2 * pad) / w, (H - 2 * pad) / h));
+    const c = unproject((minx + maxx) / 2, (miny + maxy) / 2, 18);
+    view.lat = c.lat; view.lon = c.lon; view.z = Math.max(MINZ, Math.min(19, z));
+    dirty();
+  }
+
+  // ---------- map gestures ----------
+  const ptrs = new Map();
+  let g = null;
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId);
+    const p = pos(e);
+    ptrs.set(e.pointerId, { x: p.x, y: p.y, sx: p.x, sy: p.y, t: performance.now() });
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      g = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: view.z, anchor: toLatLon(mid.x, mid.y), moved: true };
+    } else if (ptrs.size === 1) {
+      g = { type: 'drag', moved: false };
+    }
+    lockScreen();
+  });
+  cv.addEventListener('pointermove', e => {
+    const q = ptrs.get(e.pointerId); if (!q || !g) return;
+    const p = pos(e), dx = p.x - q.x, dy = p.y - q.y;
+    q.x = p.x; q.y = p.y;
+    if (g.type === 'pinch' && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      zoomAnchored(g.anchor, (a.x + b.x) / 2, (a.y + b.y) / 2, g.z0 + Math.log2(d / g.d0));
+    } else if (g.type === 'drag') {
+      if (Math.hypot(p.x - q.sx, p.y - q.sy) > 8) g.moved = true;
+      if (g.moved) {
+        const c = worldPx(view.lat, view.lon, view.z);
+        const n = unproject(c.x - dx, c.y - dy, view.z);
+        view.lat = n.lat; view.lon = n.lon; dirty();
+      }
+    }
+  });
+  function endPtr(e, cancelled) {
+    const q = ptrs.get(e.pointerId); if (!q) return;
+    ptrs.delete(e.pointerId);
+    if (g && g.type === 'drag' && !g.moved && !cancelled && performance.now() - q.t < 600) tap(q.x, q.y);
+    if (ptrs.size === 0) g = null;
+    else if (ptrs.size === 1) g = { type: 'drag', moved: true };
+  }
+  cv.addEventListener('pointerup', e => endPtr(e, false));
+  cv.addEventListener('pointercancel', e => endPtr(e, true));
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    const p = pos(e);
+    zoomAnchored(toLatLon(p.x, p.y), p.x, p.y, view.z - e.deltaY * 0.002);
+  }, { passive: false });
+
+  function tap(x, y) {
+    const ll = toLatLon(x, y);
+    if (S.mode === 'pin') S.pin = { lat: ll.lat, lon: ll.lon };
+    else S.pt = { lat: ll.lat, lon: ll.lon };
+    buzz(); save(); update();
+  }
+  function buzz() { try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} }
+
+  // ---------- GPS ----------
+  const FIX_STALE_MS = 8000;
+  function banner(msg) { const b = $('banner'); b.textContent = msg || ''; b.hidden = !msg; }
+  function onFix(p) {
+    S.me = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
+    banner('');
+    if (S.shot.st === 'run') S.shot.len = haversine(S.shot.start, S.me);
+    if (!fixedOnce) { fixedOnce = true; fit(); }   // first fix: frame you (and any saved pin)
+    update();
+  }
+  let fixedOnce = false;
+  function onErr(e) {
+    if (e.code === 1) banner('Location is blocked. Allow location for this page in your browser settings, then reload.');
+    else if (e.code === 2) banner('No GPS fix yet. Try somewhere with a clear view of the sky.');
+    else banner('GPS is slow to respond. Still trying…');
+    update();
+  }
+  function startGPS() {
+    if (!('geolocation' in navigator)) { banner('This browser has no GPS support.'); return; }
+    if (!window.isSecureContext) banner('GPS only works on a secure (https) page. Open this app from its https address.');
+    navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }
+
+  // keep the screen on while the app is open
+  let wl = null;
+  async function lockScreen() {
+    try {
+      if (wl || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+      wl = await navigator.wakeLock.request('screen');
+      wl.addEventListener('release', () => { wl = null; });
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', lockScreen);
+
+  // ---------- readouts ----------
+  function update() {
+    const u = S.unit;
+    $('unit').textContent = u;
+    $('uPin').textContent = u;
+
+    // GPS chip
+    const dot = $('gpsDot'), txt = $('gpsTxt');
+    const age = S.me ? Date.now() - S.me.t : Infinity;
+    if (!S.me) { dot.style.background = '#6b7f74'; txt.textContent = 'Searching for GPS…'; }
+    else if (age > FIX_STALE_MS) { dot.style.background = 'var(--bad)'; txt.textContent = 'GPS signal lost'; }
+    else {
+      const a = S.me.acc, ad = Math.round(toU(a));
+      dot.style.background = a <= 8 ? 'var(--ok)' : a <= 20 ? 'var(--warn)' : 'var(--bad)';
+      txt.textContent = 'GPS ±' + ad + ' ' + u + (a > 20 ? ' · weak' : '');
+    }
+    const live = S.me && age <= FIX_STALE_MS;
+
+    $('dPin').textContent = live && S.pin ? fmt(haversine(S.me, S.pin)) : '—';
+    $('mPt').hidden = !S.pt;
+    $('vPt').textContent = live && S.pt ? fmt(haversine(S.me, S.pt)) + ' ' + u : '—';
+    $('mPtPin').hidden = !(S.pt && S.pin);
+    if (S.pt && S.pin) $('vPtPin').textContent = fmt(haversine(S.pt, S.pin)) + ' ' + u;
+
+    const sh = S.shot;
+    $('mShot').hidden = sh.st === 'idle';
+    if (sh.st !== 'idle') {
+      $('lShot').textContent = sh.st === 'run' ? 'Shot · walking' : 'Shot · tap to clear';
+      $('vShot').textContent = fmt(sh.len) + ' ' + u;
+    }
+    $('shot').textContent = sh.st === 'idle' ? 'Start shot' : sh.st === 'run' ? 'End shot' : 'New shot';
+
+    $('modePin').setAttribute('aria-pressed', S.mode === 'pin');
+    $('modePt').setAttribute('aria-pressed', S.mode === 'pt');
+    const missing = S.mode === 'pin' ? !S.pin : !S.pt;
+    $('hint').hidden = !missing;
+    $('hint').textContent = S.mode === 'pin' ? 'Tap the map to set the pin' : 'Tap the map to set a point';
+    dirty();
+  }
+
+  // ---------- buttons ----------
+  $('unit').onclick = () => { S.unit = S.unit === 'm' ? 'yd' : 'm'; save(); update(); };
+  $('zin').onclick = () => zoomAnchored(toLatLon(W / 2, H / 2), W / 2, H / 2, view.z + 1);
+  $('zout').onclick = () => zoomAnchored(toLatLon(W / 2, H / 2), W / 2, H / 2, view.z - 1);
+  $('modePin').onclick = () => { S.mode = 'pin'; save(); update(); };
+  $('modePt').onclick = () => { S.mode = 'pt'; save(); update(); };
+  $('clear').onclick = () => { if (S.mode === 'pin') S.pin = null; else S.pt = null; save(); update(); };
+  $('fit').onclick = fit;
+  $('here').onclick = () => {
+    if (!S.me) { banner('Waiting for a GPS fix…'); return; }
+    S.pin = { lat: S.me.lat, lon: S.me.lon }; S.mode = 'pin'; buzz(); save(); update();
+  };
+  $('shot').onclick = () => {
+    const sh = S.shot;
+    if (sh.st === 'run') { sh.st = 'done'; sh.end = { lat: S.me.lat, lon: S.me.lon }; sh.len = haversine(sh.start, sh.end); }
+    else {
+      if (!S.me) { banner('Waiting for a GPS fix…'); return; }
+      S.shot = { st: 'run', start: { lat: S.me.lat, lon: S.me.lon }, len: 0 };
+    }
+    buzz(); update();
+  };
+  $('mShot').onclick = () => { if (S.shot.st === 'done') { S.shot = { st: 'idle', start: null, len: 0 }; update(); } };
+  $('newhole').onclick = () => {
+    S.pin = null; S.pt = null; S.mode = 'pin'; S.shot = { st: 'idle', start: null, len: 0 };
+    save(); fit(); update();
+  };
+
+  window.__rf = { S, view, haversine, toScreen, toLatLon };
+  resize(); update(); startGPS(); lockScreen();
+  setInterval(update, 1000);
+})();
+</script>
+</body>
+</html>
